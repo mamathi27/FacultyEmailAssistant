@@ -7,6 +7,7 @@ st.title("📧 Faculty Email Draft Assistant")
 
 # User input
 user_input = st.text_area("Enter your request:")
+name = st.text_input("Your Name", "Student")
 tone = st.selectbox("Select Tone", ["Formal", "Polite", "Friendly"])
 
 # Email generator function (NO API)
@@ -24,7 +25,7 @@ I kindly request you to consider my situation and grant approval.
 Thank you for your time and understanding.
 
 Yours sincerely,  
-Student
+{name}
 """
 
     elif tone == "Polite":
@@ -38,7 +39,7 @@ I would like to request {request}. I would be very grateful if you could kindly 
 Thank you for your consideration.
 
 Regards,  
-Student
+{name}
 """
 
     else:  # Friendly
@@ -50,7 +51,7 @@ I wanted to let you know that {request}. Please let me know if that works.
 Thanks a lot!
 
 Best,  
-Student
+{name}
 """
 
 # Button
