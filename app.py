@@ -1,20 +1,34 @@
 import streamlit as st
 
-# Page config
-st.set_page_config(page_title="Faculty Email Assistant", page_icon="📧")
+# LangChain imports
+from langchain_text_splitters import CharacterTextSplitter
+from langchain_community.vectorstores import Chroma
+from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_core.documents import Document
 
-st.title("📧 Faculty Email Draft Assistant")
+# Models
+from langchain_community.llms import Ollama
+from openai import OpenAI
 
-# User input
-user_input = st.text_area("Enter your request:")
+import tempfile
+
+# -------------------------------
+# PAGE TITLE
+# -------------------------------
+st.title("📧 Faculty Email Assistant + 📚 Document Q&A")
+
+# -------------------------------
+# EMAIL GENERATOR
+# -------------------------------
+st.header("📧 Email Generator")
+
 name = st.text_input("Your Name", "Student")
-tone = st.selectbox("Select Tone", ["Formal", "Polite", "Friendly"])
+request = st.text_area("What do you want to write?")
+tone = st.selectbox("Tone", ["Formal", "Polite", "Casual"])
 
-# Email generator function (NO API)
-def generate_email(request, tone):
+def generate_email(name, request, tone):
     if tone == "Formal":
-        return f"""
-Dear Sir/Madam,
+        return f"""Dear Sir/Madam,
 
 I would like to request permission regarding the following:
 
@@ -22,42 +36,160 @@ I would like to request permission regarding the following:
 
 I kindly request you to consider my situation and grant approval.
 
-Thank you for your time and understanding.
+Thank you.
 
-Yours sincerely,  
+Sincerely,  
 {name}
 """
-
     elif tone == "Polite":
-        return f"""
-Respected Sir/Madam,
+        return f"""Dear Sir/Madam,
 
-I hope you are doing well.
+I hope you are doing well. I would like to request:
 
-I would like to request {request}. I would be very grateful if you could kindly grant me permission.
+{request}.
 
-Thank you for your consideration.
+I would be grateful for your consideration.
+
+Thank you.
 
 Regards,  
 {name}
 """
+    else:
+        return f"""Hi,
 
-    else:  # Friendly
-        return f"""
-Hello Sir/Madam,
+I wanted to ask about:
 
-I wanted to let you know that {request}. Please let me know if that works.
+{request}.
 
-Thanks a lot!
+Thanks!
 
-Best,  
 {name}
 """
 
-# Button
 if st.button("Generate Email"):
-    if user_input.strip() == "":
-        st.warning("Please enter your request.")
+    email = generate_email(name, request, tone)
+    st.subheader("Generated Email:")
+    st.write(email)
+
+# -------------------------------
+# DOCUMENT Q&A
+# -------------------------------
+st.header("📚 Document Q&A")
+
+uploaded_file = st.file_uploader("Upload a PDF or TXT file")
+
+query = st.text_input("Ask a question:")
+
+# Model selector
+model_choice = st.selectbox(
+    "Choose AI Model",
+    ["Ollama (Free)", "OpenAI (Paid)"]
+)
+
+# -------------------------------
+# CREATE VECTOR DB
+# -------------------------------
+@st.cache_resource
+def create_db(file):
+    docs = []
+
+    # Load PDF
+    if file.name.endswith(".pdf"):
+        from langchain_community.document_loaders import PyPDFLoader
+
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
+            tmp.write(file.read())
+            loader = PyPDFLoader(tmp.name)
+            docs = loader.load()
+
+    # Load TXT
     else:
-        email = generate_email(user_input, tone)
-        st.text_area("Generated Email:", email, height=250)
+        text = file.read().decode("utf-8")
+        docs = [Document(page_content=text)]
+
+    # Remove empty docs
+    docs = [doc for doc in docs if doc.page_content.strip() != ""]
+    if not docs:
+        return None
+
+    # Split text
+    splitter = CharacterTextSplitter(chunk_size=300, chunk_overlap=50)
+    split_docs = splitter.split_documents(docs)
+
+    # Remove empty chunks
+    split_docs = [doc for doc in split_docs if doc.page_content.strip() != ""]
+    if not split_docs:
+        return None
+
+    # Embeddings
+    embeddings = HuggingFaceEmbeddings(
+        model_name="all-MiniLM-L6-v2"
+    )
+
+    # Create DB
+    db = Chroma.from_documents(split_docs, embeddings)
+    return db
+
+
+# -------------------------------
+# RUN Q&A
+# -------------------------------
+if uploaded_file:
+    db = create_db(uploaded_file)
+
+    if db is None:
+        st.error("❌ Could not extract text from file. Try another document.")
+    elif query:
+        results = db.similarity_search(query, k=2)
+
+        if not results:
+            st.warning("No relevant content found.")
+        else:
+            context = "\n\n".join([doc.page_content for doc in results])
+
+            st.subheader("📌 Answer:")
+
+            # -------------------
+            # OLLAMA (FREE)
+            # -------------------
+            if model_choice == "Ollama (Free)":
+                try:
+                    llm = Ollama(model="mistral", temperature=0.3)
+
+                    prompt = f"""
+                    Answer ONLY using the context below.
+
+                    Context:
+                    {context}
+
+                    Question:
+                    {query}
+                    """
+
+                    answer = llm.invoke(prompt)
+                    st.write(answer)
+
+                except Exception as e:
+                    st.error("❌ Ollama not running. Run: ollama run mistral")
+
+            # -------------------
+            # OPENAI (PAID)
+            # -------------------
+            else:
+                try:
+                    client = OpenAI()
+
+                    response = client.chat.completions.create(
+                        model="gpt-4.1-mini",
+                        messages=[
+                            {"role": "system", "content": "Answer ONLY using the provided context."},
+                            {"role": "user", "content": f"Context:\n{context}\n\nQuestion: {query}"}
+                        ]
+                    )
+
+                    answer = response.choices[0].message.content
+                    st.write(answer)
+
+                except Exception as e:
+                    st.error("❌ OpenAI error: Check API key / billing")
