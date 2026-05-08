@@ -16,6 +16,14 @@ import tempfile
 # PAGE TITLE
 # -------------------------------
 st.title("📧 Faculty Email Assistant + 📚 Document Q&A")
+# -------------------------------
+# MODEL SELECTION
+# -------------------------------
+
+model_choice = st.sidebar.selectbox(
+    "Choose AI Model",
+    ["Ollama (Free)", "OpenAI"]
+)
 
 # -------------------------------
 # EMAIL GENERATOR
@@ -72,6 +80,63 @@ if st.button("Generate Email"):
     st.subheader("Generated Email:")
     st.write(email)
 
+# -------------------------------
+# AUTO REPLY GENERATOR
+# -------------------------------
+
+st.header("📩 Auto Reply Generator")
+
+received_email = st.text_area(
+    "Paste received email here"
+)
+
+reply_tone = st.selectbox(
+    "Reply Tone",
+    ["Professional", "Friendly", "Short"]
+)
+
+if st.button("Generate Reply"):
+
+    if model_choice == "Ollama (Free)":
+
+        llm = Ollama(model="mistral")
+
+        prompt = f"""
+        Generate a {reply_tone} email reply to this email:
+
+        {received_email}
+
+        Keep the reply clear and professional.
+        """
+
+        reply = llm.invoke(prompt)
+
+    else:
+
+        client = OpenAI()
+
+        response = client.chat.completions.create(
+            model="gpt-4.1-mini",
+            messages=[
+                {
+                    "role": "system",
+                    "content": "You are an email reply assistant."
+                },
+                {
+                    "role": "user",
+                    "content": f"""
+                    Generate a {reply_tone} reply to this email:
+
+                    {received_email}
+                    """
+                }
+            ]
+        )
+
+        reply = response.choices[0].message.content
+
+    st.subheader("📨 Generated Reply")
+    st.write(reply)
 # -------------------------------
 # DOCUMENT Q&A
 # -------------------------------
