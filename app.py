@@ -1,89 +1,130 @@
+import os
 import streamlit as st
+from dotenv import load_dotenv
+from groq import Groq
+from pypdf import PdfReader
 
-# LangChain imports
+# -------------------------------
+# LANGCHAIN
+# -------------------------------
 from langchain_text_splitters import CharacterTextSplitter
 from langchain_community.vectorstores import Chroma
 from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_core.documents import Document
 
-# Models
-from langchain_community.llms import Ollama
-from openai import OpenAI
+# -------------------------------
+# LOAD ENV
+# -------------------------------
+load_dotenv()
 
-import tempfile
-
 # -------------------------------
-# PAGE TITLE
+# PAGE CONFIG
 # -------------------------------
-st.title("📧 Faculty Email Assistant + 📚 Document Q&A")
-# -------------------------------
-# MODEL SELECTION
-# -------------------------------
-
-model_choice = st.sidebar.selectbox(
-    "Choose AI Model",
-    ["Ollama (Free)", "OpenAI"]
+st.set_page_config(
+    page_title="Faculty Email Assistant",
+    page_icon="📧",
+    layout="wide"
 )
 
 # -------------------------------
-# EMAIL GENERATOR
+# TITLE
 # -------------------------------
+st.title("📧 Faculty Email Assistant + 📚 Document Q&A")
+
+# -------------------------------
+# LOAD API KEY
+# -------------------------------
+api_key = os.getenv("GROQ_API_KEY")
+
+if not api_key:
+    st.error("❌ GROQ_API_KEY not found in .env file")
+    st.stop()
+
+# -------------------------------
+# INIT GROQ
+# -------------------------------
+client = Groq(api_key=api_key)
+
+# -------------------------------
+# SIDEBAR
+# -------------------------------
+st.sidebar.header("⚙ Settings")
+
+model_name = st.sidebar.selectbox(
+    "Choose Groq Model",
+    [
+        "llama-3.1-8b-instant",
+        "llama-3.3-70b-versatile"
+    ]
+)
+
+st.sidebar.success("✅ Groq Connected")
+
+# =========================================================
+# EMAIL GENERATOR
+# =========================================================
 st.header("📧 Email Generator")
 
 name = st.text_input("Your Name", "Student")
-request = st.text_area("What do you want to write?")
-tone = st.selectbox("Tone", ["Formal", "Polite", "Casual"])
 
-def generate_email(name, request, tone):
-    if tone == "Formal":
-        return f"""Dear Sir/Madam,
+request = st.text_area(
+    "What do you want to write?"
+)
 
-I would like to request permission regarding the following:
-
-{request}.
-
-I kindly request you to consider my situation and grant approval.
-
-Thank you.
-
-Sincerely,  
-{name}
-"""
-    elif tone == "Polite":
-        return f"""Dear Sir/Madam,
-
-I hope you are doing well. I would like to request:
-
-{request}.
-
-I would be grateful for your consideration.
-
-Thank you.
-
-Regards,  
-{name}
-"""
-    else:
-        return f"""Hi,
-
-I wanted to ask about:
-
-{request}.
-
-Thanks!
-
-{name}
-"""
+tone = st.selectbox(
+    "Tone",
+    ["Formal", "Polite", "Casual"]
+)
 
 if st.button("Generate Email"):
-    email = generate_email(name, request, tone)
-    st.subheader("Generated Email:")
-    st.write(email)
 
-# -------------------------------
+    if request.strip() == "":
+        st.warning("Please enter your request.")
+
+    else:
+
+        with st.spinner("Generating email..."):
+
+            prompt = f"""
+            Write a {tone} email.
+
+            Sender Name:
+            {name}
+
+            Request:
+            {request}
+
+            Generate a professional subject line.
+            """
+
+            try:
+
+                response = client.chat.completions.create(
+                    model=model_name,
+                    messages=[
+                        {
+                            "role": "system",
+                            "content": "You are a professional email assistant."
+                        },
+                        {
+                            "role": "user",
+                            "content": prompt
+                        }
+                    ],
+                    temperature=0.5
+                )
+
+                answer = response.choices[0].message.content
+
+                st.subheader("📨 Generated Email")
+                st.write(answer)
+
+            except Exception as e:
+                st.error(f"Error: {e}")
+
+# =========================================================
 # AUTO REPLY GENERATOR
-# -------------------------------
-
+# =========================================================
 st.header("📩 Auto Reply Generator")
 
 received_email = st.text_area(
@@ -97,133 +138,203 @@ reply_tone = st.selectbox(
 
 if st.button("Generate Reply"):
 
-    if model_choice == "Ollama (Free)":
-
-        llm = Ollama(model="mistral")
-
-        prompt = f"""
-        Generate a {reply_tone} email reply to this email:
-
-        {received_email}
-
-        Keep the reply clear and professional.
-        """
-
-        reply = llm.invoke(prompt)
+    if received_email.strip() == "":
+        st.warning("Please paste an email.")
 
     else:
 
-        client = OpenAI()
+        with st.spinner("Generating reply..."):
 
-        response = client.chat.completions.create(
-            model="gpt-4.1-mini",
-            messages=[
-                {
-                    "role": "system",
-                    "content": "You are an email reply assistant."
-                },
-                {
-                    "role": "user",
-                    "content": f"""
-                    Generate a {reply_tone} reply to this email:
+            prompt = f"""
+            Generate a {reply_tone} email reply
+            for the following email:
 
-                    {received_email}
-                    """
-                }
-            ]
-        )
+            {received_email}
 
-        reply = response.choices[0].message.content
+            Keep the response clear and professional.
+            """
 
-    st.subheader("📨 Generated Reply")
-    st.write(reply)
-# -------------------------------
+            try:
+
+                response = client.chat.completions.create(
+                    model=model_name,
+                    messages=[
+                        {
+                            "role": "system",
+                            "content": "You are an AI email reply assistant."
+                        },
+                        {
+                            "role": "user",
+                            "content": prompt
+                        }
+                    ],
+                    temperature=0.4
+                )
+
+                reply = response.choices[0].message.content
+
+                st.subheader("📨 Generated Reply")
+                st.write(reply)
+
+            except Exception as e:
+                st.error(f"Error: {e}")
+
+# =========================================================
 # DOCUMENT Q&A
-# -------------------------------
+# =========================================================
 st.header("📚 Document Q&A")
 
-uploaded_file = st.file_uploader("Upload a PDF or TXT file")
-
-query = st.text_input("Ask a question:")
-
-# Model selector
-model_choice = st.selectbox(
-    "Choose AI Model",
-    ["Ollama (Free)", "OpenAI (Paid)"]
+uploaded_file = st.file_uploader(
+    "Upload PDF or TXT",
+    type=["pdf", "txt"]
 )
 
-# -------------------------------
+query = st.text_input(
+    "Ask a question about the document"
+)
+
+# =========================================================
 # CREATE VECTOR DB
-# -------------------------------
+# =========================================================
 @st.cache_resource
 def create_db(file):
+
     docs = []
 
-    # Load PDF
+    # -------------------
+    # PDF FILE
+    # -------------------
     if file.name.endswith(".pdf"):
-        from langchain_community.document_loaders import PyPDFLoader
 
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
-            tmp.write(file.read())
-            loader = PyPDFLoader(tmp.name)
-            docs = loader.load()
+        try:
 
-    # Load TXT
+            pdf_reader = PdfReader(file)
+
+            text = ""
+
+            for page in pdf_reader.pages:
+
+                extracted = page.extract_text()
+
+                if extracted:
+                    text += extracted + "\n"
+
+            if text.strip() == "":
+                return None
+
+            docs = [
+                Document(page_content=text)
+            ]
+
+        except Exception as e:
+            st.error(f"PDF Error: {e}")
+            return None
+
+    # -------------------
+    # TXT FILE
+    # -------------------
     else:
-        text = file.read().decode("utf-8")
-        docs = [Document(page_content=text)]
 
-    # Remove empty docs
-    docs = [doc for doc in docs if doc.page_content.strip() != ""]
-    if not docs:
-        return None
+        try:
 
-    # Split text
-    splitter = CharacterTextSplitter(chunk_size=300, chunk_overlap=50)
+            text = file.read().decode("utf-8")
+
+            if text.strip() == "":
+                return None
+
+            docs = [
+                Document(page_content=text)
+            ]
+
+        except Exception as e:
+            st.error(f"TXT Error: {e}")
+            return None
+
+    # -------------------
+    # TEXT SPLITTING
+    # -------------------
+    splitter = CharacterTextSplitter(
+        chunk_size=500,
+        chunk_overlap=100
+    )
+
     split_docs = splitter.split_documents(docs)
 
-    # Remove empty chunks
-    split_docs = [doc for doc in split_docs if doc.page_content.strip() != ""]
+    split_docs = [
+        doc for doc in split_docs
+        if doc.page_content.strip() != ""
+    ]
+
     if not split_docs:
         return None
 
-    # Embeddings
-    embeddings = HuggingFaceEmbeddings(
-        model_name="all-MiniLM-L6-v2"
-    )
+    # -------------------
+    # EMBEDDINGS
+    # -------------------
+    try:
 
-    # Create DB
-    db = Chroma.from_documents(split_docs, embeddings)
-    return db
+        embeddings = HuggingFaceEmbeddings(
+            model_name="all-MiniLM-L6-v2"
+        )
 
+        db = Chroma.from_documents(
+            split_docs,
+            embeddings
+        )
 
-# -------------------------------
-# RUN Q&A
-# -------------------------------
+        return db
+
+    except Exception as e:
+
+        st.error(f"Embedding Error: {e}")
+        return None
+
+# =========================================================
+# RUN DOCUMENT Q&A
+# =========================================================
 if uploaded_file:
-    db = create_db(uploaded_file)
+
+    with st.spinner("Processing document..."):
+
+        db = create_db(uploaded_file)
 
     if db is None:
-        st.error("❌ Could not extract text from file. Try another document.")
+
+        st.error("❌ Could not process document.")
+
     elif query:
-        results = db.similarity_search(query, k=2)
 
-        if not results:
-            st.warning("No relevant content found.")
-        else:
-            context = "\n\n".join([doc.page_content for doc in results])
+        with st.spinner("Generating answer..."):
 
-            st.subheader("📌 Answer:")
+            try:
 
-            # -------------------
-            # OLLAMA (FREE)
-            # -------------------
-            if model_choice == "Ollama (Free)":
-                try:
-                    llm = Ollama(model="mistral", temperature=0.3)
+                # -------------------
+                # RETRIEVAL
+                # -------------------
+                results = db.similarity_search(
+                    query,
+                    k=3
+                )
 
+                if not results:
+                    st.warning("No relevant content found.")
+
+                else:
+
+                    context = "\n\n".join([
+                        doc.page_content
+                        for doc in results
+                    ])
+
+                    # -------------------
+                    # PROMPT
+                    # -------------------
                     prompt = f"""
                     Answer ONLY using the context below.
+
+                    If the answer is not available,
+                    say:
+                    'Answer not found in document.'
 
                     Context:
                     {context}
@@ -232,29 +343,45 @@ if uploaded_file:
                     {query}
                     """
 
-                    answer = llm.invoke(prompt)
-                    st.write(answer)
-
-                except Exception as e:
-                    st.error("❌ Ollama not running. Run: ollama run mistral")
-
-            # -------------------
-            # OPENAI (PAID)
-            # -------------------
-            else:
-                try:
-                    client = OpenAI()
-
+                    # -------------------
+                    # GROQ RESPONSE
+                    # -------------------
                     response = client.chat.completions.create(
-                        model="gpt-4.1-mini",
+                        model=model_name,
                         messages=[
-                            {"role": "system", "content": "Answer ONLY using the provided context."},
-                            {"role": "user", "content": f"Context:\n{context}\n\nQuestion: {query}"}
-                        ]
+                            {
+                                "role": "system",
+                                "content": "You are a helpful document assistant."
+                            },
+                            {
+                                "role": "user",
+                                "content": prompt
+                            }
+                        ],
+                        temperature=0.2
                     )
 
                     answer = response.choices[0].message.content
+
+                    st.subheader("📌 Answer")
                     st.write(answer)
 
-                except Exception as e:
-                    st.error("❌ OpenAI error: Check API key / billing")
+                    # -------------------
+                    # SHOW SOURCES
+                    # -------------------
+                    with st.expander("📄 Retrieved Context"):
+
+                        for i, doc in enumerate(results):
+
+                            st.markdown(f"### Chunk {i+1}")
+                            st.write(doc.page_content)
+
+            except Exception as e:
+
+                st.error(f"Error: {e}")
+
+# =========================================================
+# FOOTER
+# =========================================================
+st.markdown("---")
+st.caption("Built using Streamlit + LangChain + Groq")
