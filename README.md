@@ -1,4 +1,4 @@
-# Faculty Email Draft Assistant 📧
+<!-- # Faculty Email Draft Assistant 📧
 
 A simple web app built using Streamlit that helps students generate professional emails to faculty members.
 
@@ -31,4 +31,25 @@ Then commit:
 git add README.md
 git commit -m "Added README file"
 git push
-```
+``` -->
+
+# Faculty Email Assistant + Document Q&A
+
+AI-powered assistant built using:
+- Streamlit
+- LangChain
+- ChromaDB
+- Groq API
+
+Features:
+- AI Email Generator
+- AI Auto Reply
+- Gmail Sending Integration
+- PDF/TXT Document Q&A
+- RAG using LangChain + ChromaDB
+- Groq LLM Integration
+
+## Run
+
+pip install -r requirements.txt
+streamlit run app.py
