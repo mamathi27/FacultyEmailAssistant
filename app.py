@@ -61,11 +61,23 @@ model_name = st.sidebar.selectbox(
 st.sidebar.success("✅ Groq Connected")
 
 # =========================================================
-# EMAIL GENERATOR
+# EMAIL GENERATOR + SEND EMAIL (CORRECTED)
 # =========================================================
+
+import smtplib
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+
 st.header("📧 Email Generator")
 
-name = st.text_input("Your Name", "Student")
+name = st.text_input(
+    "Your Name",
+    "Student"
+)
+
+recipient = st.text_input(
+    "Recipient Email"
+)
 
 request = st.text_area(
     "What do you want to write?"
@@ -76,6 +88,9 @@ tone = st.selectbox(
     ["Formal", "Polite", "Casual"]
 )
 
+# -------------------------------
+# GENERATE EMAIL
+# -------------------------------
 if st.button("Generate Email"):
 
     if request.strip() == "":
@@ -94,7 +109,13 @@ if st.button("Generate Email"):
             Request:
             {request}
 
-            Generate a professional subject line.
+            IMPORTANT:
+            - Return plain text only
+            - Do NOT use markdown
+            - Do NOT use **
+            - First line should be:
+              Subject: ...
+            - Then write the email body
             """
 
             try:
@@ -114,14 +135,103 @@ if st.button("Generate Email"):
                     temperature=0.5
                 )
 
-                answer = response.choices[0].message.content
+                generated_email = response.choices[0].message.content
 
-                st.subheader("📨 Generated Email")
-                st.write(answer)
+                st.session_state.generated_email = generated_email
 
             except Exception as e:
                 st.error(f"Error: {e}")
 
+# -------------------------------
+# SHOW GENERATED EMAIL
+# -------------------------------
+if "generated_email" in st.session_state:
+
+    st.subheader("📨 Generated Email")
+
+    edited_email = st.text_area(
+        "Edit Email Before Sending",
+        value=st.session_state.generated_email,
+        height=350
+    )
+
+    # -------------------------------
+    # EXTRACT SUBJECT
+    # -------------------------------
+    lines = edited_email.split("\n")
+
+    subject = "AI Generated Email"
+
+    if lines[0].lower().startswith("subject:"):
+        subject = lines[0].replace("Subject:", "").strip()
+
+        email_body = "\n".join(lines[1:]).strip()
+
+    else:
+        email_body = edited_email
+
+    # -------------------------------
+    # DOWNLOAD BUTTON
+    # -------------------------------
+    st.download_button(
+        label="⬇ Download Email",
+        data=edited_email,
+        file_name="generated_email.txt",
+        mime="text/plain"
+    )
+
+    # -------------------------------
+    # SEND EMAIL
+    # -------------------------------
+    if st.button("Send Email"):
+
+        if recipient.strip() == "":
+            st.warning("Please enter recipient email.")
+
+        else:
+
+            try:
+
+                sender_email = os.getenv("EMAIL_ADDRESS")
+                sender_password = os.getenv("EMAIL_PASSWORD")
+
+                # -------------------
+                # CREATE EMAIL
+                # -------------------
+                msg = MIMEMultipart()
+
+                msg["From"] = sender_email
+                msg["To"] = recipient
+                msg["Subject"] = subject
+
+                msg.attach(
+                    MIMEText(email_body, "plain")
+                )
+
+                # -------------------
+                # CONNECT GMAIL SMTP
+                # -------------------
+                server = smtplib.SMTP(
+                    "smtp.gmail.com",
+                    587
+                )
+
+                server.starttls()
+
+                server.login(
+                    sender_email,
+                    sender_password
+                )
+
+                server.send_message(msg)
+
+                server.quit()
+
+                st.success("✅ Email sent successfully!")
+
+            except Exception as e:
+
+                st.error(f"❌ Email failed: {e}")
 # =========================================================
 # AUTO REPLY GENERATOR
 # =========================================================
